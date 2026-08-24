@@ -30,7 +30,11 @@ func NewReservations(capacity *Capacity) *Reservations {
 func (r *Reservations) committedLocked() float64 {
 	total := 0.0
 	for _, reservation := range r.items {
-		if reservation.State == "active" || reservation.State == "rejected" {
+		// Only active reservations continue to hold capacity. Rejected and
+		// released reservations are terminal and must no longer count toward
+		// the committed total, otherwise a failed start leaves a residual
+		// reservation that exhausts vapor capacity until a restart.
+		if reservation.State == "active" {
 			total += reservation.Amount
 		}
 	}
