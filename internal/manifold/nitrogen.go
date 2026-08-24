@@ -55,6 +55,16 @@ func (s *NitrogenService) Pulse(commandID uuid.UUID, stepKey string, pressureDel
 	return receipt, nil
 }
 
+// Receipt returns the recorded pulse receipt for commandID, if any. It lets
+// callers confirm an already-accepted pulse by identity without re-issuing
+// the field action, which is what makes drain retries idempotent.
+func (s *NitrogenService) Receipt(commandID uuid.UUID) (PulseReceipt, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	receipt, ok := s.receipts[commandID]
+	return receipt, ok
+}
+
 func (s *NitrogenService) Pressure() float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
