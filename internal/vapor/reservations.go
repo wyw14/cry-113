@@ -18,13 +18,14 @@ type Reservation struct {
 }
 
 type Reservations struct {
-	mu       sync.Mutex
-	capacity *Capacity
-	items    map[uuid.UUID]Reservation
+	mu      sync.Mutex
+	total   float64
+	items   map[uuid.UUID]Reservation
+	version uint64
 }
 
 func NewReservations(capacity *Capacity) *Reservations {
-	return &Reservations{capacity: capacity, items: make(map[uuid.UUID]Reservation)}
+	return &Reservations{total: capacity.Snapshot().Total, items: make(map[uuid.UUID]Reservation)}
 }
 
 func (r *Reservations) committedLocked() float64 {
@@ -37,28 +38,40 @@ func (r *Reservations) committedLocked() float64 {
 	return total
 }
 
+// SetTotal updates the shared vapor capacity total under the same lock that
+// guards the committed reservations. This keeps the capacity ceiling and the
+// committed load on a single critical section so that Reserve can check and
+// commit atomically without nesting the Capacity mutex (which would invert the
+// lock order against Controller.SetAvailableCapacity and deadlock).
+func (r *Reservations) SetTotal(total float64) {
+	r.mu.Lock()
+	r.total = total
+	r.version++
+	r.mu.Unlock()
+}
+
 func (r *Reservations) Reserve(transferID uuid.UUID, amount float64) (Reservation, error) {
 	if transferID == uuid.Nil || amount <= 0 {
 		return Reservation{}, errors.New("reservation transfer and positive amount are required")
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	for _, existing := range r.items {
 		if existing.TransferID == transferID && existing.State == "active" {
-			r.mu.Unlock()
 			return existing, nil
 		}
 	}
-	total := r.capacity.Snapshot().Total
+	// Capacity check and commit must stay under the same lock so concurrent
+	// reservations cannot both observe the same headroom and oversubscribe the
+	// shared BOG header. The committed total is derived from r.items, and the
+	// capacity ceiling is mirrored in r.total — both guarded by r.mu — so the
+	// check-and-commit is atomic without nesting any other mutex.
 	committed := r.committedLocked()
-	r.mu.Unlock()
-	if committed+amount > total {
-		return Reservation{}, fmt.Errorf("vapor capacity exhausted: %.0f requested with %.0f available", amount, total-committed)
+	if committed+amount > r.total {
+		return Reservation{}, fmt.Errorf("vapor capacity exhausted: %.0f requested with %.0f available", amount, r.total-committed)
 	}
-	time.Sleep(5 * time.Millisecond)
 	reservation := Reservation{ID: uuid.New(), TransferID: transferID, Amount: amount, CreatedAt: time.Now().UTC(), State: "active"}
-	r.mu.Lock()
 	r.items[reservation.ID] = reservation
-	r.mu.Unlock()
 	return reservation, nil
 }
 
@@ -94,10 +107,8 @@ func (r *Reservations) ReleaseTransfer(transferID uuid.UUID) int {
 func (r *Reservations) Snapshot() CapacitySnapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	snapshot := r.capacity.Snapshot()
-	snapshot.Reserved = r.committedLocked()
-	snapshot.Available = snapshot.Total - snapshot.Reserved
-	return snapshot
+	committed := r.committedLocked()
+	return CapacitySnapshot{Total: r.total, Reserved: committed, Available: r.total - committed, Revision: r.version, UpdatedAt: time.Now().UTC()}
 }
 
 func (r *Reservations) Active() []Reservation {

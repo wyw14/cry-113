@@ -29,6 +29,10 @@ func (c *Controller) SetAvailableCapacity(total float64) (CapacitySnapshot, erro
 	if err != nil {
 		return CapacitySnapshot{}, err
 	}
+	// Mirror the new ceiling into the reservations book under the same
+	// controller critical section so Reserve's atomic check-and-commit sees a
+	// consistent capacity without nesting the reservations mutex.
+	c.reservations.SetTotal(snapshot.Total)
 	updated, err := c.state.Update(snapshot.Total)
 	if err != nil {
 		return CapacitySnapshot{}, err

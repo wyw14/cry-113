@@ -22,9 +22,10 @@ func NewAdmission(reservations *vapor.Reservations) (*Admission, error) {
 }
 
 func (a *Admission) Admit(transferID uuid.UUID, rate float64) (vapor.Reservation, error) {
-	if a.reservations.Snapshot().Available < rate {
-		return vapor.Reservation{}, errors.New("vapor capacity exhausted")
-	}
+	// Reserve performs the capacity check and the commit atomically, so a
+	// separate pre-check here would only open a TOCTOU window where two
+	// concurrent admissions both observe the same headroom. Defer entirely to
+	// Reserve so the shared-vapor capacity cannot be oversubscribed.
 	reservation, err := a.reservations.Reserve(transferID, rate)
 	if err != nil {
 		return vapor.Reservation{}, err
