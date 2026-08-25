@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LNGBerth · 卸料作业</title>
+<style>
+:root { color-scheme: dark; font-family: Inter, "Microsoft YaHei", sans-serif; background:#071518; color:#e9f2ef; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; background:#071518; }
+header { height:64px; display:flex; align-items:center; gap:28px; padding:0 28px; border-bottom:1px solid #244047; background:#0b1d21; }
+.brand { font-weight:760; font-size:20px; color:#fff; }
+nav { display:flex; gap:8px; }
+nav a { color:#aac3c4; text-decoration:none; padding:9px 12px; border-radius:4px; }
+nav a:hover { background:#173238; color:#fff; }
+main { width:min(1180px,calc(100% - 36px)); margin:28px auto; }
+.heading { display:flex; align-items:end; justify-content:space-between; margin-bottom:20px; }
+h1 { margin:0 0 6px; font-size:30px; letter-spacing:0; }
+p { margin:0; color:#9bb1b3; }
+button { border:1px solid #2f626b; background:#12343a; color:#eaf8f5; min-height:38px; padding:0 14px; border-radius:4px; cursor:pointer; }
+button:hover { background:#19505a; }
+.status { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; }
+.item { border:1px solid #29454b; background:#0d2327; border-radius:6px; padding:16px; min-height:108px; }
+.item strong { display:block; color:#75d2bd; margin-bottom:9px; }
+.item pre { white-space:pre-wrap; word-break:break-word; color:#dbe9e6; font-size:12px; line-height:1.45; margin:0; }
+.empty { border:1px dashed #35545a; padding:34px; color:#8fa8aa; text-align:center; }
+@media(max-width:720px) { header { height:auto; padding:16px; align-items:flex-start; flex-direction:column; gap:12px; } nav { flex-wrap:wrap; } .heading { align-items:flex-start; gap:14px; flex-direction:column; } }
+</style>
+</head>
+<body>
+<header><div class="brand">LNGBerth</div><nav><a href="/berth">泊位</a><a href="/transfer">卸料</a><a href="/tanks">储罐</a><a href="/safety">安全</a></nav></header>
+<main><div class="heading"><div><h1>卸料作业</h1><p>卸料阶段、目标储罐和申请流量</p></div><button id="refresh">刷新现场状态</button></div><section id="status" class="status"><div class="empty">正在读取运行状态</div></section></main>
+<script>
+const endpoint='/api/transfers';
+const status=document.querySelector('#status');
+const values=value=>Array.isArray(value)?value:[value];
+const keyOf=(item,index)=>item.id||item.berth_id||item.transfer_id||item.tank_id||`记录 ${index+1}`;
+async function load(){
+ status.innerHTML='<div class="empty">正在刷新</div>';
+ try{
+  const response=await fetch(endpoint,{headers:{Accept:'application/json'}});
+  const payload=await response.json();
+  if(!response.ok) throw new Error(payload.error||`HTTP ${response.status}`);
+  const items=values(payload);
+  status.innerHTML=items.length?items.map((item,index)=>`<article class="item"><strong>${keyOf(item,index)}</strong><pre>${escapeHTML(JSON.stringify(item,null,2))}</pre></article>`).join(''):'<div class="empty">当前没有运行记录</div>';
+ }catch(error){status.innerHTML=`<div class="empty">${escapeHTML(error.message)}</div>`;}
+}
+function escapeHTML(text){return text.replace(/[&<>"']/g,value=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[value]));}
+document.querySelector('#refresh').addEventListener('click',load);
+load();
+</script>
+</body>
+</html>
